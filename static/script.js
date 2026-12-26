@@ -20,7 +20,8 @@ function setLoading(elementId, loading) {
 }
 
 // State: track current items sort order so deletes preserve it
-let currentSortOrder = null;
+let currentSortOrder = 'newest';
+let itemsRequestId = 0;
 
 // State: current items page so pagination + deletes stay on the same page
 let currentItemsPage = 1;
@@ -64,27 +65,28 @@ async function sendData() {
 }
 
 async function loadItems(page = currentItemsPage) {
+    const requestId = ++itemsRequestId;
+    const requestedPage = Math.max(1, page);
     try {
-        setLoading('items', true);
-        currentItemsPage = page < 1 ? 1 : page;
-        // If a sort order is active, fetch sorted; otherwise fetch default order
-        let url = `/api/items?page=${currentItemsPage}&per_page=${ITEMS_PER_PAGE}`;
-        if (currentSortOrder) {
-            url = `/api/items/sort?order=${currentSortOrder}&page=${currentItemsPage}&per_page=${ITEMS_PER_PAGE}`;
+        // Keep the original rows available if overlapping requests fail.
+        if (document.getElementById('items').dataset.loadingPrev === undefined) {
+            setLoading('items', true);
         }
+        const url = `/api/items/sort?order=${currentSortOrder}&page=${requestedPage}&per_page=${ITEMS_PER_PAGE}`;
         const response = await fetch(url);
+        if (!response.ok) throw new Error('Item request failed');
         const data = await response.json();
-        // If a delete emptied the last page, step back to the final valid page.
-        if (data.pages && currentItemsPage > data.pages && currentItemsPage > 1) {
-            return loadItems(data.pages);
-        }
+        if (requestId !== itemsRequestId) return;
+        // A delete can empty the last page.
+        if (requestedPage > data.pages) return loadItems(data.pages);
+        currentItemsPage = requestedPage;
         const itemsDiv = document.getElementById('items');
         itemsDiv.innerHTML = data.items.map(renderItem).join('');
         renderItemsPagination(data);
     } catch (error) {
-        showError('Failed to load items');
+        if (requestId === itemsRequestId) showError('Failed to load items');
     } finally {
-        setLoading('items', false);
+        if (requestId === itemsRequestId) setLoading('items', false);
     }
 }
 
@@ -124,7 +126,7 @@ async function addItem() {
         }
         input.value = '';
         showSuccess('Item added');
-        loadItems();
+        loadItems(currentSortOrder === 'newest' ? 1 : currentItemsPage);
     } catch (error) {
         showError('Failed to add item');
     }
