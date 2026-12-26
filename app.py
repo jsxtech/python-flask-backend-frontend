@@ -2,6 +2,7 @@ from flask import Flask, render_template, jsonify, request, make_response
 from flask_cors import CORS
 from datetime import datetime
 from werkzeug.utils import secure_filename
+from tempfile import NamedTemporaryFile
 import os
 import re
 import time
@@ -477,17 +478,17 @@ def upload_file():
     if ext not in ALLOWED_EXTENSIONS:
         return jsonify({'error': 'File type not allowed. Allowed: txt, pdf, png, jpg, jpeg, gif, doc, docx'}), 400
 
-    # Add timestamp to prevent overwrites
+    # Reserve the path atomically even when names and timestamps coincide.
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    if '.' in filename:
-        name, extension = filename.rsplit('.', 1)
-        unique_filename = f"{name}_{timestamp}.{extension}"
-    else:
-        unique_filename = f"{filename}_{timestamp}"
+    stem, suffix = os.path.splitext(filename)
+    with NamedTemporaryFile(
+        dir=app.config['UPLOAD_FOLDER'], prefix=f'{stem[:200]}_{timestamp}_',
+        suffix=suffix, delete=False
+    ) as destination:
+        file.save(destination)
 
-    filepath = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
-    file.save(filepath)
-
+    filepath = destination.name
+    unique_filename = os.path.basename(filepath)
     return jsonify({
         'status': 'uploaded',
         'filename': unique_filename,
